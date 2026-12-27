@@ -73,7 +73,7 @@ test('in allenamento la mappa è sempre completa', async ({ page }) => {
 test('il pulsante per il caffè porta al PayPal in una nuova scheda', async ({ page }) => {
   await open(page, CHALLENGE);
   const links = page.locator('a.coffee');
-  await expect(links.first()).toBeVisible();
+  await expect(page.locator('.topbar a.coffee')).toBeInViewport();
   for (const link of await links.all()) {
     await expect(link).toHaveAttribute('href', 'https://paypal.me/mastercruelty');
     await expect(link).toHaveAttribute('target', '_blank');
