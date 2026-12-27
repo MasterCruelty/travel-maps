@@ -415,7 +415,15 @@ main { max-width: 560px; margin: 0 auto; padding: 10px 14px 48px; }
   text-decoration: none; border: 1.5px solid var(--brass);
 }
 .coffee:hover { background: var(--brass); color: var(--on-accent); }
-.foot .coffee { display: flex; width: max-content; margin: 0 auto 12px; }
+/* In alto: pieno e con la scritta; sugli schermi stretti resta la tazzina. */
+.coffee.top { background: #8f6118; border-color: #8f6118; color: #fff; white-space: nowrap; }
+:root[data-theme="dark"] .coffee.top { background: var(--brass); border-color: var(--brass); color: var(--on-accent); }
+.coffee.top .ic { width: 1.35em; height: 1.35em; }
+:root .coffee.top:hover { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+@media (max-width: 999px) {
+  .coffee.top { width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 50%; }
+  .coffee.top span { display: none; }
+}
 .coffee-line { text-align: center; margin: 14px 0 0; }
 .load-error { padding: 20px; text-align: center; }
 
@@ -614,7 +622,9 @@ main { max-width: 560px; margin: 0 auto; padding: 10px 14px 48px; }
   .modes .ic { display: none; }
   .mode { font-size: .78rem; padding: 7px 1px; }
   .topbar { padding: 10px 14px 8px; }
-  .icon-btn { width: 36px; height: 36px; }
+  .icon-btn, .coffee.top { width: 36px; height: 36px; }
+  .topbar { grid-template-columns: auto 1fr auto; }
+  .topbar h1 { justify-content: center; white-space: nowrap; }
   .top-side { gap: 6px; }
   .topbar h1 { font-size: 1.2rem; gap: 6px; }
 }
@@ -639,4 +649,12 @@ main { max-width: 560px; margin: 0 auto; padding: 10px 14px 48px; }
   .actions { gap: 8px; }
   .actions .ghost, .actions .primary { flex-basis: 110px; padding: 10px 4px; font-size: .86rem; white-space: nowrap; }
   .actions .ghost small { display: block; }
+}
+@media (max-width: 380px) {
+  .topbar .logo { display: none; }
+}
+@media (max-width: 340px) {
+  .topbar { gap: 4px; padding-left: 10px; padding-right: 10px; }
+  .top-side { gap: 4px; }
+  .topbar h1 { font-size: 1.05rem; gap: 4px; }
 }
