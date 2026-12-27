@@ -19,7 +19,7 @@ mkdirSync(OUT, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 
-async function open({ width, height, scale = 2, dark = false, url = GAME_URL }) {
+async function open({ width, height, scale = 2, dark = false, url = GAME_URL, date = '2026-10-22T10:00:00' }) {
   const ctx = await browser.newContext({
     viewport: { width, height }, deviceScaleFactor: scale,
     colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce',
@@ -27,7 +27,7 @@ async function open({ width, height, scale = 2, dark = false, url = GAME_URL }) 
   await ctx.addInitScript(() => localStorage.setItem('pi_seen_help', 'true'));
   const page = await ctx.newPage();
   // Data fissa: il puzzle quotidiano dello screenshot è sempre lo stesso.
-  await page.clock.setFixedTime(new Date('2026-10-22T10:00:00'));
+  await page.clock.setFixedTime(new Date(date));
   await page.goto(url);
   await page.waitForFunction(() => typeof game !== 'undefined' && game !== null);
   return page;
@@ -47,7 +47,7 @@ async function shot(page, name, opts = {}) {
 }
 
 // Desktop, partita in corso con colori diversi e un suggerimento
-let page = await open({ width: 1200, height: 860, scale: 1.5 });
+let page = await open({ width: 1360, height: 850, scale: 1.5 });
 await guess(page, 'Frosinone', 'Rieti');
 await page.click('#btn-hint');
 await shot(page, 'desktop');
@@ -128,11 +128,31 @@ await page.click('#btn-help');
 await shot(page, 'regole');
 await page.context().close();
 
+// Divieto: dalla Germania alla Cina senza passare dalla Russia
+page = await open({ width: 390, height: 844, url: `http://localhost:${PORT}/?mappa=mondo&da=DEU&a=CHN&no=RUS` });
+await guess(page, 'Polonia', 'Turchia');
+await shot(page, 'divieto');
+await page.context().close();
+
+// Viaggio settimanale, alla seconda tratta
+page = await open({ width: 390, height: 844, url: `http://localhost:${PORT}/?viaggio=1`, date: '2027-01-06T10:00:00' });
+await page.evaluate(() => { for (const s of idealPath().slice(1, -1)) submitGuess(s); nextGame(); submitGuess(idealPath()[1]); });
+await shot(page, 'viaggio');
+await page.context().close();
+
+// Mappa a fine partita, con fiumi, rilievi e città
+page = await open({ width: 1360, height: 850, scale: 1.5, url: `http://localhost:${PORT}/?mappa=alpi&da=IT-3&a=AT-8` });
+await page.evaluate(() => { for (const s of idealPath().slice(1, -1)) submitGuess(s); });
+await page.waitForSelector('#result-modal:not([hidden])');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(600);
+await shot(page, 'rilievi');
+await page.context().close();
+
 // Allenamento con la tappa obbligata e la freccia della direzione
 page = await open({ width: 390, height: 844, url: `http://localhost:${PORT}/?da=CE&a=FI&via=AQ` });
 await guess(page, 'Frosinone');
 await page.click('#btn-compass');
-await page.evaluate(() => scrollTo(0, 0));
 await shot(page, 'tappa');
 await page.context().close();
 

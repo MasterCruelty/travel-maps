@@ -5,8 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Travel Maps · Province Italiane</title>
 <meta name="description" content="Collega due aree della mappa attraversando i confini nel minor numero di mosse: province italiane, comuni e quartieri di Milano, Germania, Alpi, nazioni e regioni del mondo. Un puzzle geografico quotidiano.">
-<meta name="theme-color" content="#efe7d6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#10171f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" id="theme-color" content="#efe7d6">
+<script>
+// Tema scelto o del dispositivo, applicato prima che la pagina si veda.
+(function () {
+  var t = null;
+  try { t = JSON.parse(localStorage.getItem('pi_theme')); } catch (e) { /* si usa quello del dispositivo */ }
+  var dark = t === 'dark' || (t !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.getElementById('theme-color').content = dark ? '#10171f' : '#efe7d6';
+})();
+</script>
 <meta property="og:title" content="Travel Maps">
 <meta property="og:description" content="Collega due aree della mappa attraversando i confini nel minor numero di mosse: province italiane, comuni e quartieri di Milano, Germania, Alpi, nazioni e regioni del mondo. Un puzzle geografico quotidiano.">
 <meta property="og:type" content="website">
@@ -43,10 +52,20 @@
     <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 17h2M11 17h2"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></symbol>
     <symbol id="i-cup" viewBox="0 0 24 24"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 11h2a2 2 0 0 1 0 4h-2M8.5 3.5v2.5M12.5 3.5v2.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+    <symbol id="i-trip" viewBox="0 0 24 24"><path d="M4 19l4-7 4 3 4-8 4 3"/><circle cx="4" cy="19" r="1.4"/><circle cx="20" cy="10" r="1.4"/></symbol>
+    <symbol id="i-relief" viewBox="0 0 24 24"><path d="M2.5 18.5L9 7l4 7 2.5-4 6 8.5z"/><path d="M7 10.6l2 1.6 1.9-1.8"/></symbol>
+    <!-- collegamenti fissi sulla mappa -->
+    <symbol id="l-ponte" viewBox="0 0 24 24"><path d="M2 16h20M5 16V7M19 16V7M5 7c3 6 11 6 14 0M5 16v3M19 16v3M12 12v4"/></symbol>
+    <symbol id="l-treno" viewBox="0 0 24 24"><rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 11h12M9 20l1.5-3.5M15 20l-1.5-3.5M9 13.8h.01M15 13.8h.01"/></symbol>
+    <symbol id="l-traghetto" viewBox="0 0 24 24"><path d="M3 13h18l-3 5H6zM7 13V8.5h10V13M12 8.5V5M3 21c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0"/></symbol>
+    <symbol id="l-strada" viewBox="0 0 24 24"><path d="M8 3L4 21M16 3l4 18M12 4v3M12 10.5v3M12 17v3"/></symbol>
+    <pattern id="ban-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0v7" class="hatch"/></pattern>
   </defs>
 </svg>
 <header class="topbar">
-  <div class="top-side"><button id="btn-help" class="icon-btn" title="Come si gioca" aria-label="Come si gioca">?</button></div>
+  <div class="top-side"><button id="btn-help" class="icon-btn" title="Come si gioca" aria-label="Come si gioca">?</button>
+    <button id="btn-settings" class="icon-btn" title="Impostazioni" aria-label="Impostazioni"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg></button></div>
   <h1><svg class="logo" aria-hidden="true"><use href="#i-compass"/></svg>Travel <span>Maps</span></h1>
   <div class="top-side end">
     <button id="btn-sound" class="icon-btn" title="Disattiva i suoni" aria-label="Disattiva i suoni" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-sound"/></svg></button>
@@ -55,6 +74,7 @@
 </header>
 
 <main>
+  <div class="head">
   <nav class="maps" role="tablist" aria-label="Mappa">
     <button class="map-tab" role="tab" data-map="italia" aria-selected="true">Italia</button>
     <button class="map-tab" role="tab" data-map="milano" aria-selected="false">Milano</button>
@@ -67,13 +87,20 @@
 
   <nav class="modes" aria-label="Modalità di gioco">
     <button id="mode-daily" class="mode" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg> Quotidiano</button>
+    <button id="mode-trip" class="mode" aria-pressed="false" title="Sette tratte collegate, nuove ogni lunedì"><svg class="ic" aria-hidden="true"><use href="#i-trip"/></svg> Viaggio</button>
     <button id="mode-practice" class="mode" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-shuffle"/></svg> Allenamento</button>
     <button id="mode-archive" class="mode" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg> Archivio</button>
   </nav>
 
   <div id="practice-opts" class="practice-opts" hidden>
     <div id="len-opts" class="len-opts" role="group" aria-label="Durata"></div>
-    <button id="btn-via" class="level via-toggle" type="button" aria-pressed="false" title="Il percorso deve passare per una tappa obbligata">+ Tappa</button>
+    <div class="len-opts" role="group" aria-label="Regole">
+      <button id="btn-via" class="level via-toggle" type="button" aria-pressed="false" title="Il percorso deve passare per una tappa obbligata">+ Tappa</button>
+      <button id="btn-ban" class="level ban-toggle" type="button" aria-pressed="false" title="C'è una zona da cui non si può passare">+ Divieto</button>
+      <button id="btn-review" class="level" type="button" aria-pressed="false" title="Percorsi con le aree che hai mancato">Ripasso</button>
+    </div>
+    <select id="cont-select" class="level" aria-label="Continente" hidden></select>
+  </div>
   </div>
 
   <div id="prompt" class="prompt">
@@ -91,31 +118,45 @@
       <span class="lbl">Arrivo</span>
       <span class="name" id="end-name">…</span>
     </div>
+    <p class="ban-box" id="ban-box" hidden><b>✕ Vietato passare da:</b> <span id="ban-name"></span></p>
+    <div id="trip-bar" class="trip-bar" hidden></div>
   </div>
 
   <div id="map-wrap">
     <svg id="map" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mappa">
+      <g id="layer-grid"></g>
       <g id="layer-context"></g>
       <g id="layer-prov"></g>
       <g id="layer-regions"></g>
+      <g id="layer-detail"></g>
       <g id="layer-sea"></g>
       <g id="layer-route"></g>
+      <g id="layer-dlabels"></g>
+      <g id="layer-pins"></g>
       <g id="layer-labels"></g>
+      <g id="layer-deg" aria-hidden="true"></g>
     </svg>
     <div class="map-tools">
       <button id="btn-zoom" class="map-btn" title="Mostra tutta l'Italia" aria-label="Mostra tutta l'Italia"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg></button>
       <button id="btn-zoom-in" class="map-btn zoom-step" type="button" title="Ingrandisci" aria-label="Ingrandisci">+</button>
       <button id="btn-zoom-out" class="map-btn zoom-step" type="button" title="Rimpicciolisci" aria-label="Rimpicciolisci">−</button>
+      <button id="btn-detail" class="map-btn" type="button" aria-pressed="true" hidden><svg class="ic" aria-hidden="true"><use href="#i-relief"/></svg></button>
     </div>
+    <div id="scale" class="scale" aria-hidden="true" hidden></div>
     <div id="tooltip" class="tooltip" hidden></div>
   </div>
 
-  <div class="status" aria-live="polite">
+  <div class="play">
+
+  <div class="status" id="status" aria-live="polite">
     <span id="guess-count">Tentativi rimasti: –</span>
     <span id="puzzle-id" class="muted"></span>
   </div>
   <div id="progress" class="progress" aria-hidden="true"></div>
 
+  <p id="outcome" class="sr-only" aria-live="polite"></p>
+
+  <div class="dock" id="dock">
   <form id="guess-form" autocomplete="off">
     <div class="input-row">
       <input id="guess-input" type="text" placeholder="Scrivi una provincia…" aria-label="Inserisci una provincia"
@@ -127,6 +168,7 @@
   </form>
 
   <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+  </div>
 
   <div class="actions" id="actions-play">
     <button id="btn-hint" class="ghost" type="button"><svg class="ic" aria-hidden="true"><use href="#i-bulb"/></svg> Suggerimento <small>(−1 tentativo)</small></button>
@@ -139,11 +181,12 @@
   </div>
 
   <ol id="guesses" class="guesses" aria-label="Mosse"></ol>
+  </div>
 
   <footer class="foot">
     <a class="coffee" href="https://paypal.me/mastercruelty" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-cup"/></svg> Offrimi un caffè</a>
     Ispirato a <a href="https://travle.earth/ita" rel="noopener">travle</a>.
-    Confini: Istat (CC BY 4.0), Comune di Milano, © GeoBasis-DE / BKG 2018 (dl-de/by-2-0), Statistik Austria (CC BY 4.0), swisstopo, Natural Earth.
+    Confini: Istat (CC BY 4.0), Comune di Milano, © GeoBasis-DE / BKG 2018 (dl-de/by-2-0), Statistik Austria (CC BY 4.0), swisstopo, Natural Earth, © OpenStreetMap (regioni del Marocco, ODbL).
     <a href="https://github.com/MasterCruelty/travel-maps#crediti" rel="noopener">Fonti e licenze</a>.
   </footer>
 </main>
@@ -155,6 +198,7 @@
     <h2 id="result-title">Risultato</h2>
     <p id="result-sub" class="muted"></p>
     <div id="result-grid" class="result-grid"></div>
+    <div id="result-trip" class="result-trip" hidden></div>
     <div id="result-path" class="result-path"></div>
     <div id="result-badges" class="result-badges" hidden></div>
     <div class="modal-actions">
@@ -174,32 +218,43 @@
   <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="help-title">
     <button class="close" data-close aria-label="Chiudi">×</button>
     <h2 id="help-title">Come si gioca</h2>
-    <p>Collega la <b>partenza</b> all'<b>arrivo</b> nominando ogni <span data-u="one">provincia</span> che attraverseresti lungo il tragitto.</p>
-    <ul class="rules">
-      <li>Puoi inserire qualsiasi nome della mappa: vinci quando quelli inseriti formano una catena continua di <span data-u="many">province</span> confinanti tra partenza e arrivo.</li>
-      <li>Nel puzzle quotidiano la mappa è nascosta: vedi solo partenza, arrivo e ciò che inserisci. La cartina completa compare a fine partita.</li>
-      <li>I tentativi sono limitati e dipendono dal percorso più breve possibile.</li>
-      <li>Il punteggio è <b>Perfetto</b> se usi esattamente il numero minimo di <span data-u="many">province</span>, altrimenti <b>+N</b>.</li>
-      <li>Il suggerimento mostra sulla mappa il contorno del prossimo passo utile, senza nome; un secondo aiuto ne rivela le iniziali. Ogni aiuto costa un tentativo.</li>
-      <li><b>Direzione</b> è un aiuto gratuito: una freccia indica verso dove si trova il prossimo passo utile. Nel risultato si vede quante volte l'hai usata.</li>
-      <li>In <b>Allenamento</b> scegli la durata del percorso e, con <b>+ Tappa</b>, un'area intermedia da cui il percorso deve passare.</li>
-      <li>Nell'<b>Archivio</b> trovi tutti i quotidiani passati, con l'esito di quelli già giocati.</li>
-      <li>Ogni scelta ha il suo suono, diverso per percorso ideale, piccola o grande deviazione; le scelte ideali di fila salgono di tono. Il pulsante con l'altoparlante in alto li spegne.</li>
-      <li>Ingrandisci la mappa con due dita, la rotella o i pulsanti + e −, e spostala trascinandola.</li>
-      <li>I colori indicano quanto ogni scelta ti allontana dal percorso ottimale:</li>
-    </ul>
+    <ol class="steps">
+      <li>
+        <svg viewBox="0 0 96 64" aria-hidden="true"><path class="s-land" d="M36 10h26l4 22-20 8-14-8z"/><path class="s-start" d="M6 14l30-4-4 22-22 6z"/><path class="s-end" d="M66 32l24-8 2 26-28 6-18-16z"/></svg>
+        <p><b>Parti e arriva.</b> Collega le due aree colorate scrivendo ogni <span data-u="one">provincia</span> che attraverseresti.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 96 64" aria-hidden="true"><path class="s-ok" d="M4 8h28v22H4z"/><path class="s-near" d="M34 20h28v22H34z"/><path class="s-far" d="M64 34h28v22H64z"/><g class="s-text"><text x="18" y="24">✓</text><text x="48" y="36">+1</text><text x="78" y="50">+4</text></g></svg>
+        <p><b>Leggi il segno.</b> ✓ è sul percorso ideale; +1, +2… dice di quanti confini lo allunga.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 96 64" aria-hidden="true"><path class="s-start" d="M4 20h20v24H4z"/><path class="s-ok" d="M26 20h20v24H26zM48 20h20v24H48z"/><path class="s-end" d="M70 20h20v24H70z"/><path class="s-line" d="M14 32h66"/></svg>
+        <p><b>Chiudi la catena.</b> Vinci quando le aree si toccano da un capo all'altro. Con il numero minimo è <b>Perfetto</b>.</p>
+      </li>
+    </ol>
     <div class="legend">
       <span><i class="sw start"></i> Partenza</span>
       <span><i class="sw end"></i> Arrivo</span>
-      <span><i class="sw g-ok"></i> Sul percorso ideale</span>
-      <span><i class="sw g-near"></i> Piccola deviazione</span>
-      <span><i class="sw g-far"></i> Grande deviazione</span>
-      <span id="legend-none" hidden><i class="sw g-none"></i> Nessun collegamento via terra</span>
-      <span><i class="sw hint"></i> Suggerimento</span>
+      <span><i class="sw g-ok">✓</i> Sul percorso ideale</span>
+      <span><i class="sw g-near">+1</i> Piccola deviazione</span>
+      <span><i class="sw g-far">+3</i> Grande deviazione</span>
+      <span id="legend-none" hidden><i class="sw g-none">✕</i> Nessun collegamento via terra</span>
+      <span><i class="sw hint">?</i> Suggerimento</span>
     </div>
-    <p class="muted small"><span id="help-links"></span> Ogni mappa ha il suo puzzle quotidiano, nuovo ogni mezzanotte; in <b>Allenamento</b> puoi giocare quante partite vuoi e sfidare un amico con un link.</p>
-    <p class="muted small install-note">Puoi aggiungere il gioco alla schermata Home e aprirlo come un'app, anche senza rete. Su iPhone: Condividi › Aggiungi alla schermata Home.</p>
-    <button id="btn-install" class="ghost" type="button" hidden>Installa l'app</button>
+    <details class="more">
+      <summary>Dettagli</summary>
+      <ul class="rules">
+        <li>Nel <b>Quotidiano</b> e nel <b>Viaggio</b> la mappa è nascosta: vedi solo partenza, arrivo e ciò che inserisci.</li>
+        <li>I tentativi dipendono dal percorso più breve. Quelli oltre il minimo contano nel punteggio: <b>+1</b>, <b>+2</b>…</li>
+        <li><b>Suggerimento</b> mostra il contorno del prossimo passo utile, poi le iniziali: ogni aiuto costa un tentativo. <b>Direzione</b> è gratuita e indica solo da che parte andare.</li>
+        <li><b>Viaggio</b>: sette tratte collegate, nuove ogni lunedì, con un punteggio unico. Una tratta persa costa tutti i tentativi in più, più uno.</li>
+        <li><b>Allenamento</b>: scegli la durata, una tappa da cui passare, un divieto da aggirare o il <b>Ripasso</b> delle aree mancate.</li>
+        <li><b>Archivio</b>: tutti i quotidiani passati, con il loro esito.</li>
+        <li>A fine partita la mappa mostra anche fiumi, rilievi e città; il pulsante con la montagna li nasconde.</li>
+        <li>Ingrandisci con due dita, la rotella o i pulsanti + e −; sposta la mappa trascinandola.</li>
+      </ul>
+      <p class="muted small" id="help-links"></p>
+    </details>
   </div>
 </div>
 
@@ -215,10 +270,43 @@
       <div id="badges" class="badges"></div>
     </div>
     <div class="stats-section">
+      <h3>Da ripassare</h3>
+      <p id="review-list" class="small"></p>
+      <button id="btn-review-now" class="ghost" type="button" hidden>Ripassa ora</button>
+    </div>
+    <div class="stats-section">
       <h3>Mappa esplorata <span id="explore-count" class="muted"></span></h3>
       <p class="muted small">In colore le aree che hai toccato: partenze, arrivi, tappe e aree inserite, in tutte le modalità.</p>
       <svg id="explore-map" class="explore-map" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Aree visitate"></svg>
     </div>
+  </div>
+</div>
+
+<!-- Impostazioni -->
+<div id="settings-modal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <button class="close" data-close aria-label="Chiudi">×</button>
+    <h2 id="settings-title">Impostazioni</h2>
+    <h3>Tema</h3>
+    <div id="theme-opts" class="theme-opts" role="group" aria-label="Tema">
+      <button class="level" type="button" data-theme="auto">Come il dispositivo</button>
+      <button class="level" type="button" data-theme="light">Chiaro</button>
+      <button class="level" type="button" data-theme="dark">Scuro</button>
+    </div>
+    <h3>Senza rete</h3>
+    <p id="offline-note" class="muted small"></p>
+    <button id="btn-offline" class="ghost" type="button">Scarica tutte le mappe</button>
+    <p class="muted small install-note">Puoi aggiungere il gioco alla schermata Home e aprirlo come un'app. Su iPhone: Condividi › Aggiungi alla schermata Home.</p>
+    <button id="btn-install" class="ghost" type="button" hidden>Installa l'app</button>
+    <h3>Progressi</h3>
+    <p class="muted small">Partite, statistiche e traguardi restano solo in questo browser. Con un file li conservi o li porti su un altro dispositivo.</p>
+    <div class="modal-actions">
+      <button id="btn-export" class="ghost" type="button">Esporta</button>
+      <button id="btn-import" class="ghost" type="button">Importa</button>
+    </div>
+    <input id="import-file" type="file" accept="application/json,.json" hidden>
+    <p id="import-note" class="small" role="status" hidden></p>
+    <button id="btn-import-ok" class="primary" type="button" hidden>Sostituisci i progressi</button>
   </div>
 </div>
 
@@ -245,6 +333,19 @@
   </div>
 </div>
 
-<script src="game.js"></script>
+<script src="js/versions.js"></script>
+<script src="js/maps.js"></script>
+<script src="js/core.js"></script>
+<script src="js/puzzle.js"></script>
+<script src="js/map.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/moves.js"></script>
+<script src="js/result.js"></script>
+<script src="js/progress.js"></script>
+<script src="js/trip.js"></script>
+<script src="js/search.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>

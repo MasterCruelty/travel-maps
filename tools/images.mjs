@@ -77,7 +77,7 @@ function path(a, b) {
   return p;
 }
 const route = path('TO', 'BA');
-const colors = { start: '#2463d6', end: '#8a3fd1', ok: '#2fae5f' };
+const colors = { start: '#2463d6', end: '#8a3fd1', ok: '#1f8a4c' };
 const fill = (k) => k === 'TO' ? colors.start : k === 'BA' ? colors.end : route.includes(k) ? colors.ok : '#f4eddb';
 const [vx, vy, vw, vh] = data.viewBox;
 const pts = route.map(k => `${data.areas[k].lx},${data.areas[k].ly}`).join(' ');

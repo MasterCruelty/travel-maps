@@ -1,6 +1,10 @@
 *
 !index.html
 !style.css
-!game.js
+!sw.js
+!manifest.webmanifest
+!og.png
+!icons/
+!js/
 !data/
 !nginx.conf
