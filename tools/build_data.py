@@ -14,7 +14,12 @@ Per ogni mappa:
   4. semplifica le geometrie come "copertura" (i confini condivisi restano
      identici tra aree vicine) e le proietta in coordinate SVG;
   5. ricava per ogni area il punto per l'etichetta e il riquadro (zoom),
-     e per ogni gruppo (regione, provincia, continente) il contorno.
+     e per ogni gruppo (regione, provincia, continente) il contorno;
+  6. scrive fiumi, laghi, rilievi e città da mostrare a fine partita
+     (data/detail/<mappa>.json).
+
+I puzzle quotidiani non dipendono da questi file: sono fissati in
+data/calendar/ (vedi tools/build_calendar.mjs).
 """
 import json
 import math
@@ -51,6 +56,12 @@ GERMAN_DISTRICTS = ('https://raw.githubusercontent.com/opendatalab-de/simple-geo
 NATURAL_EARTH = ('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/'
                  'ca96624a56bd078437bca8184e78163e5039ad19/geojson/')
 
+# Le 12 regioni del Marocco dal 2015: Natural Earth ha ancora le 16 precedenti.
+# geoBoundaries, da © OpenStreetMap contributors, Open Database License 1.0.
+MOROCCO_REGIONS = ('https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/'
+                   '8ce2700661a28ee944350e2b329bbabb58d2ff83/releaseData/gbOpen/MAR/ADM1/'
+                   'geoBoundaries-MAR-ADM1_simplified.geojson')
+
 MIN_PART = 0.02      # scarta isolette sotto il 2% dell'area della parte principale
 MAX_PARTS = 6
 
@@ -83,9 +94,18 @@ def polys_of(g):
     return [p for p in getattr(g, 'geoms', []) if isinstance(p, Polygon)]
 
 
-def main_parts(g):
+def km2(g):
+    c = g.centroid
+    return g.area * 111.32 ** 2 * math.cos(math.radians(c.y))
+
+
+def main_parts(g, keep_km2=math.inf):
+    """Le parti da disegnare. Il limite relativo da solo cancellerebbe territori
+    grandi di nazioni enormi (Kaliningrad, Sachalin, Tasmania): oltre keep_km2
+    una parte resta sempre."""
     parts = sorted(polys_of(g), key=lambda p: p.area, reverse=True)
-    return [p for p in parts if p.area >= parts[0].area * MIN_PART][:MAX_PARTS]
+    return [p for i, p in enumerate(parts)
+            if (i < MAX_PARTS and p.area >= parts[0].area * MIN_PART) or km2(p) >= keep_km2]
 
 
 def components(adj):
@@ -107,7 +127,11 @@ def components(adj):
 
 def equirectangular(lat0, scale):
     cos = math.cos(math.radians(lat0))
-    return lambda lon, lat: (lon * cos * scale, -lat * scale)
+
+    def proj(lon, lat):
+        return lon * cos * scale, -lat * scale
+    proj.info = {'type': 'rect', 'lat0': lat0, 'scale': scale}    # per il reticolo e la scala del gioco
+    return proj
 
 
 def equal_earth(scale):
@@ -120,6 +144,7 @@ def equal_earth(scale):
         x = math.radians(lon) * math.cos(t) / (m * (a1 + 3 * a2 * t2 + t6 * (7 * a3 + 9 * a4 * t2)))
         y = t * (a1 + a2 * t2 + t6 * (a3 + a4 * t2))
         return x * scale, -y * scale
+    proj.info = {'type': 'equalearth', 'scale': scale}
     return proj
 
 
@@ -239,6 +264,10 @@ WORLD_SKIP = {'JEY', 'GGY', 'IMN', 'ABW', 'CUW', 'ALD', 'MAC', 'HKG', 'SXM'}
 WORLD_MERGE = {'CYN': 'CYP', 'SOL': 'SOM'}                      # Cipro del Nord, Somaliland
 WORLD_NAMES = {'USA': 'Stati Uniti', 'SWZ': 'Eswatini'}
 
+CRIMEA = shapely.box(32.0, 44.0, 36.9, 46.4)
+# Il Sahara Occidentale per intero, a sud del confine del 1912 (27°40' N).
+WESTERN_SAHARA = shapely.box(-18.0, 20.0, -8.6, 27.667)
+
 
 def load_mondo():
     name = 'ne_50m_admin_0_countries.geojson'
@@ -257,6 +286,16 @@ def load_mondo():
         target = WORLD_MERGE.get(f['properties']['ADM0_A3'])
         if target:
             items[target]['geom'] = unary_union([items[target]['geom'], geom(f)]).buffer(0)
+    # La fonte disegna il controllo di fatto; qui valgono i confini riconosciuti
+    # dall'ONU: la Crimea è dell'Ucraina (risoluzione 68/262 dell'Assemblea
+    # generale) e il Sahara Occidentale non si ferma al muro marocchino.
+    crimea = [g for g in polys_of(items['RUS']['geom']) if CRIMEA.contains(g)]
+    assert crimea, 'Crimea non trovata'
+    items['RUS']['geom'] = MultiPolygon([g for g in polys_of(items['RUS']['geom']) if not CRIMEA.contains(g)])
+    items['UKR']['geom'] = unary_union([items['UKR']['geom'], *crimea]).buffer(0)
+    west = items['MAR']['geom'].intersection(WESTERN_SAHARA)
+    items['MAR']['geom'] = items['MAR']['geom'].difference(WESTERN_SAHARA).buffer(0)
+    items['SAH']['geom'] = unary_union([items['SAH']['geom'], west]).buffer(1e-6).buffer(0)
     return list(items.values())
 
 
@@ -331,13 +370,83 @@ NAME_FIX = {
     'TWN-1161': 'Hsinchu', 'LAO-3284': 'Provincia di Vientiane', 'LAO-3283': 'Vientiane',
     'YEM-3496': "Governatorato di Sana'a", 'YEM-3498': "Sana'a", 'RUS-2399': "Territorio dell'Altaj",
     'RUS-2400': "Repubblica dell'Altaj", 'RUS-2613': 'Oblast autonoma ebraica', 'RUS-2321': 'Čukotka',
-    'RUS-2396': 'Chanty-Mansi',
+    'RUS-2396': 'Chanty-Mansi', 'KAZ-4830': 'Astana', 'VEN-43': 'Distretto Capitale',
+    'ETH-3129': 'Nazioni, Nazionalità e Popoli del Sud',
+    # Natural Earth chiama "Kashmir" la sola zona del ghiacciaio conteso.
+    'KAS+00?': 'Ghiacciaio Siachen',
 }
+EXTRA_ALIASES = {
+    'KAZ-4830': ['Nur-Sultan'], 'KAS+00?': ['Siachen', 'Siachen Glacier'],
+    'ETH-3129': ['Regione delle Nazioni', 'SNNPR', 'Etiopia meridionale'],
+}
+# Territori che la fonte assegna secondo il controllo di fatto (come in load_mondo).
+REGION_MOVED = {'RUS-283': 'UKR', 'RUS-5482': 'UKR'}
+# Suddivisioni accorpate da riforme successive alla fonte: nuovo nome e vecchie
+# aree. L'identificativo resta quello della prima.
+REGION_REFORMS = {
+    'Innlandet': ['NOR-920', 'NOR-919'], 'Agder': ['NOR-916', 'NOR-912'],
+    'Vestland': ['NOR-913', 'NOR-915'], 'Trøndelag': ['NOR-911', 'NOR-925'],
+}
+# Regioni del Marocco: nome italiano e vecchie regioni che ne prendono il posto
+# in puzzle, link e salvataggi.
+MOROCCO = {
+    'Tangier-Tetouan-Al Hoceima': ('Tangeri-Tétouan-Al Hoceima', ['MAR-1445']),
+    'Oriental': ('Regione Orientale', ['MAR-1454']),
+    'Fez-Meknes': ('Fès-Meknès', ['MAR-1446', 'MAR-1447']),
+    'Rabat-Salé-Kenitra': ('Rabat-Salé-Kénitra', ['MAR-1451', 'MAR-1448']),
+    'Béni Mellal-Khénifra': ('Béni Mellal-Khénifra', ['MAR-1453']),
+    'Casablanca-Settat': ('Casablanca-Settat', ['MAR-1450', 'MAR-1449', 'MAR-1457']),
+    'Marrakech-Safi': ('Marrakech-Safi', ['MAR-1456']),
+    'Drâa-Tafilalet': ('Drâa-Tafilalet', ['MAR-1452']),
+    'Souss-Massa': ('Souss-Massa', ['MAR-1455']),
+    'Guelmim-Oued Noun': ('Guelmim-Oued Noun', ['MAR-3457']),
+    'Laâyoune-Sakia El Hamra': ('Laâyoune-Sakia El Hamra', ['MAR-3456']),
+    'Dakhla-Oued Ed-Dahab': ('Dakhla-Oued Ed-Dahab', ['MAR-3469']),
+}
+# Regioni d'oltremare e città lontane dal continente della loro nazione.
+REGION_CONTINENT = {
+    'Guyana francese': 'Sud America', 'Guadalupa': 'Nord America', 'Martinica': 'Nord America',
+    'Mayotte': 'Africa', 'Riunione': 'Africa', 'Canarie': 'Africa', 'Ceuta': 'Africa', 'Melilla': 'Africa',
+}
+SAHARAN = {'MAR-3456', 'MAR-3469'}      # regioni amministrate dal Marocco nel Sahara Occidentale
+RENAMED = {}              # vecchio identificativo -> nuovo, scritto nei dati della mappa
 
 
-def km2(g):
-    c = g.centroid
-    return g.area * 111.32 ** 2 * math.cos(math.radians(c.y))
+def reform(group):
+    """Applica REGION_REFORMS alle aree di una nazione."""
+    by_id = {a['id']: a for a in group}
+    for name, ids in REGION_REFORMS.items():
+        if ids[0] not in by_id:
+            continue
+        first = by_id[ids[0]]
+        others = [by_id[i] for i in ids[1:]]
+        first['geom'] = unary_union([first['geom'], *(a['geom'] for a in others)]).buffer(0)
+        first['aliases'] = sorted({first['name'], *first['aliases'], *(x for a in others for x in (a['name'], *a['aliases']))})
+        first['name'] = name
+        for a in others:
+            RENAMED[a['id']] = first['id']
+            group.remove(a)
+
+
+def morocco(old):
+    """Le 12 regioni attuali, ritagliate sul contorno di Natural Earth perché
+    combacino con le nazioni vicine."""
+    outline = unary_union([a['geom'] for a in old]).buffer(0)
+    out = []
+    for f in fetch(MOROCCO_REGIONS, 'marocco_regioni.geojson'):
+        name, ids = MOROCCO[f['properties']['shapeName']]
+        for i in ids[1:]:
+            RENAMED[i] = ids[0]
+        out.append({'id': ids[0], 'name': name, 'aliases': [f['properties']['shapeName']],
+                    'country': 'SAH' if ids[0] in SAHARAN else 'MAR',
+                    'geom': geom(f).intersection(outline).buffer(0), 'merge': False, 'local': name})
+    taken = unary_union([a['geom'] for a in out])
+    for a in out:                      # nessuna sovrapposizione tra regioni vicine
+        a['geom'] = a['geom'].difference(unary_union([b['geom'] for b in out if b['id'] < a['id']])).buffer(0)
+    for gap in polys_of(outline.difference(taken).buffer(0)):
+        near = min(out, key=lambda a: a['geom'].distance(gap))
+        near['geom'] = unary_union([near['geom'], gap]).buffer(0)
+    return out
 
 
 def region_name(p):
@@ -373,7 +482,7 @@ def load_regioni():
     by_country = {}
     for f in fetch(NATURAL_EARTH + name, name):
         p = f['properties']
-        code = REGION_COUNTRY.get(p['adm0_a3'], p['adm0_a3'])
+        code = REGION_MOVED.get(p['adm1_code']) or REGION_COUNTRY.get(p['adm0_a3'], p['adm0_a3'])
         if code in countries:
             by_country.setdefault(code, []).append((p, geom(f)))
 
@@ -404,10 +513,13 @@ def load_regioni():
         for p, g in feats:
             rname = region_name(p)
             aliases = sorted({x for x in (p.get('name'), p.get('name_en'), p.get('name_it'))
-                              if x and x != rname and x[0].isalpha()})
+                              if x and x != rname and x[0].isalpha()} | set(EXTRA_ALIASES.get(p['adm1_code'], [])))
             group.append({'id': re.sub(r'[^A-Z0-9-]', '', p['adm1_code'].upper()), 'name': rname,
                           'aliases': aliases, 'country': code, 'geom': g, 'local': p.get('name'),
                           'merge': not rname or p['type_en'] == 'Urban county'})
+        reform(group)
+        if code == 'MAR':
+            group = morocco(group)
         # Stesso nome nella stessa nazione: si usa il nome locale se è diverso
         # (le regioni del Madagascar), altrimenti sono pezzi della stessa area.
         same = {}
@@ -434,8 +546,12 @@ def load_regioni():
     counts = {}
     for a in items:
         counts[a['name']] = counts.get(a['name'], 0) + 1
+    world = json.load(open(os.path.join(ROOT, 'data', 'mondo.json'), encoding='utf-8'))['areas']
     for a in items:
         a['group'] = countries[a['country']]
+        # La Russia si divide agli Urali: a est del 60° meridiano è Asia.
+        east = a['country'] == 'RUS' and not -170 < a['geom'].representative_point().x < 60
+        a['continent'] = REGION_CONTINENT.get(a['name']) or ('Asia' if east else world[a['country']]['group'])
         if counts[a['name']] > 1:
             a['name'] += f" ({a['group']})"
     return items
@@ -703,7 +819,8 @@ MAPS = {
         'simplify': 0.012,    # gradi: tolleranza di semplificazione della copertura
         'label_tol': 0.005,
         'projection': equirectangular(42.0, 100.0),
-        'link_islands': '⛴️',  # collega le parti staccate con questa icona
+        'keep_km2': 15,       # fino a Lampedusa e al Giglio
+        'link_islands': 'traghetto',  # collega le parti staccate con questa icona
     },
     'milano': {
         'load': load_milano,
@@ -711,13 +828,14 @@ MAPS = {
         'simplify': 0.0004,
         'label_tol': 0.0005,
         'projection': equirectangular(45.5, 1000.0),
-        'link_islands': '🛣️',
+        'link_islands': 'strada',
     },
     'germania': {
         'load': load_germania,
         'touch': 0.002,
         'simplify': 0.005,
         'label_tol': 0.005,
+        'keep_km2': 25,       # Usedom, Fehmarn e le isole Frisone
         'projection': equirectangular(51.0, 100.0),
     },
     'distretti': {
@@ -725,8 +843,9 @@ MAPS = {
         'touch': 0.0005,
         'simplify': 0.01,
         'label_tol': 0.002,
+        'keep_km2': 15,
         'projection': equirectangular(51.0, 250.0),
-        'link_islands': '⛴️',
+        'link_islands': 'traghetto',
     },
     'mondo': {
         'load': load_mondo,
@@ -737,15 +856,17 @@ MAPS = {
         # Lo zoom segue solo la parte principale: la Francia non trascina la
         # vista fino alla Guyana, né gli Stati Uniti fino all'Alaska.
         'zoom_main_part': True,
+        'keep_km2': 800,
         # Le isole senza confini terrestri restano staccate, come in travle;
         # contano solo i collegamenti fissi più noti.
-        'links': [('GBR', 'FRA', '🚆'), ('DNK', 'SWE', '🌉'), ('BHR', 'SAU', '🌉')],
+        'links': [('GBR', 'FRA', 'treno'), ('DNK', 'SWE', 'ponte'), ('BHR', 'SAU', 'ponte')],
     },
     'alpi': {
         'load': load_alpi,
         'touch': 0.01,        # fonti diverse per nazione: piccole fessure lungo le frontiere
         'simplify': 0.01,
         'label_tol': 0.005,
+        'min_hole_km2': 8,
         'projection': equirectangular(46.5, 100.0),
     },
     'alpiprovince': {
@@ -753,6 +874,7 @@ MAPS = {
         'touch': 0.01,
         'simplify': 0.004,
         'label_tol': 0.003,
+        'min_hole_km2': 8,
         'projection': equirectangular(46.5, 100.0),
     },
     'regioni': {
@@ -762,11 +884,12 @@ MAPS = {
         'label_tol': 0.02,
         'projection': equal_earth(400.0),
         'zoom_main_part': True,
+        'keep_km2': 400,
         # Gli stessi collegamenti fissi delle nazioni, più il ponte dello Storebælt
         # tra Selandia e Fionia. Le aree si indicano per nome.
-        'links': [('Inghilterra sud-orientale', 'Alta Francia', '🚆'), ('Hovedstaden', 'Scania', '🌉'),
-                  ('Bahrein', 'Al-Sharqiyya', '🌉'), ('Selandia', 'Danimarca meridionale', '🌉'),
-                  ('Singapore', 'Johor', '🌉')],
+        'links': [('Inghilterra sud-orientale', 'Alta Francia', 'treno'), ('Hovedstaden', 'Scania', 'ponte'),
+                  ('Bahrein', 'Al-Sharqiyya', 'ponte'), ('Selandia', 'Danimarca meridionale', 'ponte'),
+                  ('Singapore', 'Johor', 'ponte')],
     },
 }
 
@@ -792,6 +915,157 @@ def context_land(simplified, cfg):
     return [p for p in polys_of(land) if p.area > tiny]
 
 
+# ---------- Fiumi, laghi, rilievi e città ----------
+# Si vedono a fine partita. Fiumi, laghi, catene e città sono di Natural Earth;
+# le cime sono un elenco scelto a mano (nome, quota, latitudine, longitudine).
+DETAIL = {
+    # fiumi e laghi: scala della fonte e soglia di importanza; pop: abitanti minimi di una città
+    'italia': {'scale': '10m', 'rivers': 12, 'lakes': 8, 'ranges': 7, 'pop': 90000, 'peaks': 'italia'},
+    'germania': {'scale': '10m', 'rivers': 12, 'lakes': 8, 'ranges': 7, 'pop': 200000, 'peaks': 'germania'},
+    'distretti': {'scale': '10m', 'rivers': 12, 'lakes': 9, 'ranges': 7, 'pop': 120000, 'peaks': 'germania'},
+    'alpi': {'scale': '10m', 'rivers': 12, 'lakes': 9, 'ranges': 7, 'pop': 90000, 'peaks': 'alpi'},
+    'alpiprovince': {'scale': '10m', 'rivers': 12, 'lakes': 9, 'ranges': 7, 'pop': 60000, 'peaks': 'alpi'},
+    'mondo': {'scale': '50m', 'rivers': 5, 'lakes': 1, 'ranges': 2, 'pop': 4000000, 'peaks': 'mondo'},
+    'regioni': {'scale': '50m', 'rivers': 6, 'lakes': 3, 'ranges': 4, 'pop': 1500000, 'peaks': 'mondo'},
+}
+RIVER_NAMES = {
+    'Rhein': 'Reno', 'Rhin': 'Reno', 'Rhine': 'Reno', 'Reno': 'Reno (Emilia)', 'Nederrijn': 'Basso Reno',
+    'Donau': 'Danubio', 'Danube': 'Danubio', 'Rhône': 'Rodano', 'Rhne': 'Rodano', 'Elbe': 'Elba',
+    'Oder': 'Odra', 'Mosel': 'Mosella', 'Main': 'Meno', 'Maas': 'Mosa', 'Vltava': 'Moldava', 'Eger': 'Ohře',
+    'Drau': 'Drava', 'Mur': 'Mura', 'Saône': 'Saona', 'Sane': 'Saona', 'Marne': 'Marna', 'Seine': 'Senna',
+    'Loire': 'Loira', 'Garonne': 'Garonna', 'Thames': 'Tamigi', 'Sarre': 'Saar', 'Dyje': 'Thaya', 'Warta': 'Warta',
+    'Kupa': 'Kupa', 'Neretva': 'Narenta', 'Tajo': 'Tago', 'Tejo': 'Tago', 'Duero': 'Duero', 'Vistula': 'Vistola',
+    'Dnepre': 'Dnepr', 'Dnipro': 'Dnepr', 'Dniester': 'Dnestr', 'Severnaya Dvina': 'Dvina Settentrionale',
+    'Pechora': 'Pečora', 'Nile': 'Nilo', 'El Bahr el Abyad': 'Nilo Bianco', 'Bahr el Jebel': 'Nilo Bianco',
+    'Albert Nile': 'Nilo Alberto', 'Victoria Nile': 'Nilo Vittoria', 'El Bahr el Azraq': 'Nilo Azzurro',
+    'Abay': 'Nilo Azzurro', 'Bénoué': 'Benue', 'Sénégal': 'Senegal', 'Zambezi': 'Zambesi', 'Jubba': 'Giuba',
+    'Euphrates': 'Eufrate', 'Al Furat': 'Eufrate', 'Firat': 'Eufrate', 'Tigris': 'Tigri', 'Dicle': 'Tigri',
+    'Jordan': 'Giordano', 'Indus': 'Indo', 'Shiquan': 'Indo', 'Ganges': 'Gange', 'Yarlung': 'Brahmaputra',
+    'Dihang': 'Brahmaputra', 'Irtysh': 'Irtyš', 'Ertis': 'Irtyš', 'Ertix': 'Irtyš', 'Yenisey': 'Enisej',
+    'Vilyuy': 'Viljuj', 'Heilong Jiang': 'Amur', 'Chang Jiang': 'Fiume Azzurro', 'Yangtze': 'Fiume Azzurro',
+    'Jinsha': 'Fiume Azzurro', 'Tongtian': 'Fiume Azzurro', 'Tuotuo': 'Fiume Azzurro', 'Huang': 'Fiume Giallo',
+    'Lancang': 'Mekong', 'Za': 'Mekong', 'Nu': 'Salween', 'Ayeyarwady': 'Irrawaddy', 'Hong': 'Fiume Rosso',
+    'Amu  Darya': 'Amu Darya', 'Amazonas': 'Rio delle Amazzoni', 'Marañón': 'Marañón', 'São  Francisco': 'São Francisco',
+    'St. Lawrence': 'San Lorenzo', 'Tisza': 'Tibisco', 'Tisa': 'Tibisco', 'Lualaba': 'Congo', 'Godävari': 'Godavari',
+    'Lower Tunguska': 'Tunguska Inferiore', 'Verkhniy Yenisey': 'Enisej', 'Malyy Yenisey': 'Piccolo Enisej',
+    'Selenge (Selenga)': 'Selenga', 'Negro': 'Rio Negro', 'Olenëk': 'Olenëk', 'Severnaya': 'Severnaja',
+    'Purús': 'Purús', 'Shatt al Arab': "Shatt al-'Arab", 'Kem': 'Kem',
+}
+_ALPI = [
+    ('Monte Bianco', 4806, 45.833, 6.865), ('Monte Rosa', 4634, 45.937, 7.867), ('Cervino', 4478, 45.976, 7.658),
+    ('Gran Paradiso', 4061, 45.517, 7.266), ('Monviso', 3841, 44.667, 7.091), ('Bernina', 4049, 46.382, 9.908),
+    ('Ortles', 3905, 46.509, 10.545), ('Adamello', 3539, 46.156, 10.496), ('Marmolada', 3343, 46.434, 11.850),
+    ('Triglav', 2864, 46.379, 13.837),
+]
+PEAKS = {
+    'alpi': _ALPI + [
+        ('Finsteraarhorn', 4274, 46.537, 8.126), ('Barre des Écrins', 4102, 44.922, 6.360),
+        ('Großglockner', 3798, 47.074, 12.694), ('Wildspitze', 3768, 46.885, 10.867),
+        ('Zugspitze', 2962, 47.421, 10.985), ('Dachstein', 2995, 47.475, 13.606), ('Säntis', 2502, 47.249, 9.343),
+        ('Mont Ventoux', 1910, 44.174, 5.279), ('Feldberg', 1493, 47.874, 8.004)],
+    'italia': _ALPI + [
+        ('Monte Cimone', 2165, 44.194, 10.700), ('Monte Vettore', 2476, 42.824, 13.276),
+        ('Gran Sasso', 2912, 42.469, 13.566), ('Maiella', 2793, 42.086, 14.086), ('Vesuvio', 1281, 40.821, 14.426),
+        ('Pollino', 2248, 39.905, 16.188), ('Punta La Marmora', 1834, 39.988, 9.325), ('Etna', 3403, 37.751, 14.994)],
+    'germania': [
+        ('Zugspitze', 2962, 47.421, 10.985), ('Watzmann', 2713, 47.554, 12.922), ('Feldberg', 1493, 47.874, 8.004),
+        ('Großer Arber', 1456, 49.113, 13.136), ('Fichtelberg', 1215, 50.429, 12.954), ('Brocken', 1141, 51.799, 10.615),
+        ('Wasserkuppe', 950, 50.498, 9.938)],
+    'mondo': [
+        ('Everest', 8849, 27.988, 86.925), ('K2', 8611, 35.881, 76.513), ('Aconcagua', 6961, -32.653, -70.011),
+        ('Denali', 6190, 63.069, -151.006), ('Kilimangiaro', 5895, -3.076, 37.353), ('Elbrus', 5642, 43.353, 42.439),
+        ('Monte Bianco', 4806, 45.833, 6.865), ('Kosciuszko', 2228, -36.456, 148.263),
+        ('Puncak Jaya', 4884, -4.078, 137.158), ('Fuji', 3776, 35.361, 138.727), ('Toubkal', 4167, 31.061, -7.915),
+        ('Monte Kenya', 5199, -0.151, 37.308), ('Ararat', 5137, 39.702, 44.299), ('Damavand', 5610, 35.955, 52.110),
+        ('Chimborazo', 6263, -1.469, -78.817), ('Pico de Orizaba', 5636, 19.030, -97.268),
+        ('Monte Logan', 5959, 60.567, -140.405), ('Monte Whitney', 4421, 36.579, -118.292),
+        ('Kinabalu', 4095, 6.075, 116.558), ('Aoraki', 3724, -43.595, 170.142), ('Etna', 3403, 37.751, 14.994),
+        ('Olimpo', 2918, 40.086, 22.358), ('Ben Nevis', 1345, 56.797, -5.004), ('Mulhacén', 3479, 37.053, -3.311),
+        ('Belucha', 4506, 49.807, 86.590), ('Galdhøpiggen', 2469, 61.636, 8.313),
+        ('Ojos del Salado', 6893, -27.109, -68.541), ('Huascarán', 6768, -9.121, -77.604)],
+}
+
+
+def lines_of(g):
+    if g.geom_type == 'LineString':
+        return [g]
+    return [x for part in getattr(g, 'geoms', []) for x in lines_of(part)]
+
+
+def build_detail(key, cfg, played):
+    d, proj = DETAIL[key], cfg['projection']
+    world = cfg['projection'].info['type'] == 'equalearth'
+    land = played.buffer(cfg['touch'])
+    shapely.prepare(land)
+    tol = cfg['simplify'] / (1 if world else 2)
+    xy = lambda lon, lat: [round(v, 1) for v in proj(lon, lat)]
+    path = lambda pts, close='': 'M' + 'L'.join(f'{fmt(x)},{fmt(y)}' for x, y in (proj(*p[:2]) for p in pts)) + close
+
+    def source(name):
+        return [(f['properties'], f) for f in fetch(NATURAL_EARTH + name + '.geojson', name + '.geojson') if f['geometry']]
+
+    courses = {}
+    rivers = source(f"ne_{d['scale']}_rivers_lake_centerlines")
+    if not world:
+        rivers += source('ne_10m_rivers_europe')
+    for p, f in rivers:
+        if not p.get('name') or (p.get('scalerank') or 99) > d['rivers']:
+            continue
+        g = shape(f['geometry'])
+        if not g.intersects(land):
+            continue
+        name = RIVER_NAMES.get(p['name'], p['name'])
+        courses.setdefault(name, []).extend(lines_of(g.intersection(land)))
+    out_rivers = []
+    for name, parts in courses.items():
+        merged = shapely.line_merge(unary_union(parts).simplify(tol))
+        parts = sorted(lines_of(merged), key=lambda x: -x.length)
+        total = sum(x.length for x in parts)
+        if not parts or total < cfg['simplify'] * 12:
+            continue
+        mid = parts[0].interpolate(0.5, normalized=True)
+        out_rivers.append((total, {'n': name, 'd': ''.join(path(x.coords) for x in parts), 'at': xy(mid.x, mid.y)}))
+    out_rivers.sort(key=lambda t: -t[0])
+
+    lakes = ''
+    for p, f in source(f"ne_{d['scale']}_lakes"):
+        if (p.get('scalerank') or 0) <= d['lakes']:
+            g = geom(f)
+            if g.intersects(land):
+                lakes += ''.join(path(q.exterior.coords[:-1], 'Z') for q in polys_of(g.simplify(tol)) if q.area > tol * tol * 4)
+
+    ranges = []
+    for p, f in source('ne_10m_geography_regions_polys'):
+        if p['FEATURECLA'] != 'Range/mtn' or p['SCALERANK'] > d['ranges'] or not p['NAME_IT']:
+            continue
+        g = geom(f).intersection(land)
+        at = g.representative_point() if not g.is_empty else None
+        if at is not None and km2(g) > (30000 if world else 900):
+            ranges.append((g.area, {'n': p['NAME_IT'][:1].upper() + p['NAME_IT'][1:], 'at': xy(at.x, at.y)}))
+    ranges.sort(key=lambda t: -t[0])
+
+    cities = []
+    for p, f in source('ne_10m_populated_places'):
+        at = shape(f['geometry'])
+        capital = p['ADM0CAP'] == 1
+        if (p['POP_MAX'] >= d['pop'] or capital) and land.contains(at):
+            c = {'n': p['NAME_IT'] or p['NAME'], 'at': xy(at.x, at.y)}
+            if capital:
+                c['c'] = 1
+            cities.append((p['POP_MAX'] * (3 if capital else 1), c))
+    cities.sort(key=lambda t: -t[0])
+
+    peaks = [{'n': n, 'h': h, 'at': xy(lon, lat)} for n, h, lat, lon in PEAKS[d['peaks']] if land.contains(Point(lon, lat))]
+    data = {'rivers': [r for _, r in out_rivers], 'lakes': lakes, 'ranges': [r for _, r in ranges],
+            'cities': [c for _, c in cities], 'peaks': peaks}
+    out = os.path.join(ROOT, 'data', 'detail', f'{key}.json')
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+    print(f"[{key}] dettagli: {len(data['rivers'])} fiumi, {len(ranges)} catene, {len(cities)} città, "
+          f"{len(peaks)} cime ({os.path.getsize(out) / 1024:.0f} KB)")
+
+
 # ---------- Costruzione ----------
 def build(key, cfg):
     proj = cfg['projection']
@@ -799,7 +1073,9 @@ def build(key, cfg):
     def to_path(polys):
         out = []
         for poly in polys:
-            for ring in [poly.exterior, *poly.interiors]:
+            # le fessure tra comuni uniti non sono buchi veri
+            holes = [r for r in poly.interiors if km2(Polygon(r)) >= cfg.get('min_hole_km2', 0)]
+            for ring in [poly.exterior, *holes]:
                 pts = [proj(x, y) for x, y in ring.coords[:-1]]
                 out.append('M' + 'L'.join(f'{fmt(x)},{fmt(y)}' for x, y in pts) + 'Z')
         return ''.join(out)
@@ -855,7 +1131,7 @@ def build(key, cfg):
     minx = miny = math.inf
     maxx = maxy = -math.inf
     for a, g in zip(items, simplified):
-        parts = main_parts(g)
+        parts = main_parts(g, cfg.get('keep_km2', math.inf))
         group_parts.setdefault(a['group'], []).extend(parts)
         label = polylabel(max(parts, key=lambda p: p.area), tolerance=cfg['label_tol'])
         lx, ly = proj(label.x, label.y)
@@ -863,6 +1139,8 @@ def build(key, cfg):
         minx, miny, maxx, maxy = min(minx, *xs), min(miny, *ys), max(maxx, *xs), max(maxy, *ys)
         if cfg.get('zoom_main_part'):
             xs, ys = zip(*(proj(x, y) for x, y in parts[0].exterior.coords))
+        elif cfg.get('keep_km2'):      # le isole piccole si disegnano ma non allargano lo zoom
+            xs, ys = zip(*(proj(x, y) for p in main_parts(g) for x, y in p.exterior.coords))
         x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
         areas[a['id']] = {
             'name': a['name'],
@@ -872,6 +1150,8 @@ def build(key, cfg):
             'bbox': [round(v, 1) for v in (x0, y0, x1, y1)],
             'path': to_path(parts),
         }
+        if a.get('continent'):
+            areas[a['id']]['continent'] = a['continent']
         if a.get('aliases'):
             areas[a['id']]['aliases'] = a['aliases']
 
@@ -882,11 +1162,16 @@ def build(key, cfg):
     data = {
         'viewBox': [round(minx - margin, 1), round(miny - margin, 1),
                     round(maxx - minx + 2 * margin, 1), round(maxy - miny + 2 * margin, 1)],
+        'projection': proj.info,
         'links': links,
         'groups': groups,
         'context': to_path(context_land(simplified, cfg)),
         'areas': areas,
     }
+    if key == 'regioni':
+        data['renamed'] = RENAMED
+    if key in DETAIL:
+        build_detail(key, cfg, unary_union(simplified))
     out = os.path.join(ROOT, 'data', f'{key}.json')
     with open(out, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))

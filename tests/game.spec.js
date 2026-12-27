@@ -434,7 +434,7 @@ test('San Colombano al Lambro è collegato a San Zenone al Lambro', async ({ pag
   await expect(link).toHaveCount(1);
   await expect(link).toHaveAttribute('data-a', '015191');
   await expect(link).toHaveAttribute('data-b', '015202');
-  await expect(link.locator('text')).toHaveText('🛣️');
+  await expect(link.locator('use')).toHaveAttribute('href', '#l-strada');
   expect(await page.evaluate(() => shortestPath(game.start, game.end)[1])).toBe('015202');
   await page.click('#btn-help');
   await expect(page.locator('#help-links')).toContainText('San Colombano al Lambro');
@@ -1025,4 +1025,181 @@ test('dopo la prima visita il gioco si apre anche senza rete', async ({ page, co
   await page.waitForFunction(() => typeof game !== 'undefined' && game !== null);
   await expect(page.locator('.prov')).toHaveCount(110);
   await context.setOffline(false);
+});
+
+// ---------- Calendario fissato ----------
+test('ogni mappa ha un calendario valido, e i Länder non si ripetono spesso', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'basta una volta');
+  test.setTimeout(90_000);
+  for (const key of ['italia', 'milano', 'germania', 'distretti', 'alpi', 'alpiprovince', 'mondo', 'regioni']) {
+    await open(page, `/?mappa=${key}`);
+    const r = await page.evaluate(() => {
+      const bad = [];
+      CALENDAR.daily.forEach((line, i) => { if (puzzleLine(dailyPuzzle(i + 1)) !== line.split(' ').map(x => x.startsWith('-') ? '-' + canon(x.slice(1)) : canon(x)).join(' ')) bad.push(i + 1); });
+      CALENDAR.trips.forEach((line, i) => { if (tripStops(i + 1).join(' ') !== line) bad.push('viaggio ' + (i + 1)); });
+      return { bad, days: CALENDAR.daily.length, distinct: new Set(CALENDAR.daily.slice(1099, 1099 + 365)).size };
+    });
+    expect(r.bad, key).toEqual([]);
+    expect(r.days, key).toBeGreaterThanOrEqual(2557);
+    expect(r.distinct, key).toBeGreaterThan(key === 'germania' ? 140 : 300);
+  }
+});
+
+// ---------- Cartografia ----------
+test('la Crimea è in Ucraina e le isole lontane sono sulla mappa', async ({ page }) => {
+  await open(page, '/?mappa=mondo&da=PRT&a=POL');
+  const inside = await page.evaluate(() => {
+    const has = (sigla, lon, lat) => {
+      const [x, y] = project(lon, lat), pt = $('map').createSVGPoint();
+      pt.x = x; pt.y = y;
+      return $('p-' + sigla).isPointInFill(pt);
+    };
+    return { crimeaUA: has('UKR', 34.3, 45.3), crimeaRU: has('RUS', 34.3, 45.3), kaliningrad: has('RUS', 21.3, 54.7), sachalin: has('RUS', 142.9, 50.5) };
+  });
+  expect(inside).toEqual({ crimeaUA: true, crimeaRU: false, kaliningrad: true, sachalin: true });
+  await page.click('#btn-help');
+  await page.click('.more summary');
+  await expect(page.locator('#help-links')).toContainText('Crimea');
+});
+
+test('reticolo e scala grafica; rilievi e città solo a fine partita', async ({ page }) => {
+  await open(page, CHALLENGE);
+  expect(await page.locator('#layer-grid .grat').count()).toBeGreaterThan(0);
+  await expect(page.locator('#scale')).toHaveText(/^\d+ km$/);
+  await expect(page.locator('#btn-detail')).toBeHidden();
+  await expect(page.locator('#layer-dlabels .dl')).toHaveCount(0);
+  await guess(page, 'Frosinone'); await guess(page, 'Roma'); await guess(page, 'Viterbo'); await guess(page, 'Siena');
+  await expect(page.locator('#result-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#btn-detail')).toBeVisible();
+  await expect.poll(() => page.locator('#layer-detail .river').count()).toBeGreaterThan(0);
+  await page.click('#btn-detail');
+  await expect(page.locator('#btn-detail')).toHaveAttribute('aria-pressed', 'false');
+});
+
+// ---------- Aspetto ----------
+test('mappa e campo di testo stanno nella stessa schermata', async ({ page }, testInfo) => {
+  if (testInfo.project.name === 'mobile') await page.setViewportSize({ width: 360, height: 640 });
+  for (const key of ['italia', 'regioni', 'germania']) {
+    await open(page, `/?mappa=${key}`);
+    const r = await page.evaluate(() => ({ input: $('guess-input').getBoundingClientRect().bottom, h: innerHeight, over: document.documentElement.scrollWidth - innerWidth }));
+    expect(r.input, key).toBeLessThanOrEqual(r.h);
+    expect(r.over, key).toBeLessThanOrEqual(0);
+  }
+});
+
+test('dopo un suggerimento la mappa è di nuovo in vista', async ({ page }) => {
+  await open(page, CHALLENGE);
+  await page.click('#btn-hint');
+  await expect.poll(() => page.evaluate(() => $('map-wrap').getBoundingClientRect().top >= 0)).toBe(true);
+});
+
+test('gli esiti hanno anche un segno scritto', async ({ page }) => {
+  await open(page, CHALLENGE);
+  await guess(page, 'Frosinone');
+  await guess(page, 'Torino');
+  await expect(page.locator('#guesses .mark').nth(1)).toHaveText('✓');
+  await expect(page.locator('#guesses .mark').nth(0)).toHaveText(/^\+\d+$/);
+});
+
+test('il tema scelto resta dopo aver riaperto la pagina', async ({ page }) => {
+  await open(page, '/');
+  await page.click('#btn-settings');
+  await page.click('#theme-opts [data-theme="dark"]');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+// ---------- Divieto, ripasso, continenti ----------
+test('un divieto si aggira e non si può nominare', async ({ page }) => {
+  await open(page, '/?mappa=mondo&da=DEU&a=CHN&no=RUS');
+  await expect(page.locator('#ban-name')).toHaveText('Russia');
+  expect(await page.evaluate(() => idealPath().includes('RUS'))).toBe(false);
+  await guess(page, 'Russia');
+  expect((await state(page)).moves).toEqual([]);
+  await expect(page.locator('#message')).toContainText('Russia');
+});
+
+test('allenamento con divieto: il percorso è più lungo di quello libero', async ({ page }) => {
+  await open(page, '/?mappa=mondo&da=PRT&a=POL');
+  await page.click('#btn-ban');
+  const r = await page.evaluate(() => {
+    const p = { ban: game.ban, with: bfs(game.start)[game.end] };
+    setBan(null); p.free = bfs(game.start)[game.end]; setBan(p.ban);
+    return p;
+  });
+  expect(r.ban).toBeTruthy();
+  expect(r.with).toBeGreaterThan(r.free);
+});
+
+test('il ripasso propone le aree mancate', async ({ page }) => {
+  await open(page, CHALLENGE);
+  await page.click('#btn-giveup');
+  await page.click('#btn-giveup');
+  await expect(page.locator('#result-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.click('#btn-stats');
+  await expect(page.locator('#review-list')).toContainText('Frosinone');
+  await page.click('#btn-review-now');
+  const r = await page.evaluate(() => ({ review: game.review, missed: Object.keys(loadRecord().missed), mode: game.mode }));
+  expect(r.mode).toBe('practice');
+  expect(r.missed).toContain(r.review);
+});
+
+test('le regioni del mondo si possono limitare a un continente', async ({ page }) => {
+  await open(page, '/?mappa=regioni');
+  await page.click('#mode-practice');
+  await page.selectOption('#cont-select', { label: 'Europa' });
+  for (let i = 0; i < 5; i++) {
+    const c = await page.evaluate(() => { newPractice(); return [area(game.start).continent, area(game.end).continent]; });
+    expect(c).toEqual(['Europa', 'Europa']);
+  }
+});
+
+// ---------- Confronto e viaggio ----------
+test('a fine partita si confrontano il proprio percorso e quello ideale', async ({ page }) => {
+  await open(page, CHALLENGE);
+  for (const n of ['Frosinone', "L'Aquila", 'Rieti', 'Viterbo', 'Siena']) await guess(page, n);
+  await expect(page.locator('#result-modal')).toBeVisible();
+  await expect(page.locator('#result-path .cmp.mine')).toContainText('Rieti');
+  await expect(page.locator('#result-path .cmp.ideal')).toContainText('Roma');
+  await expect(page.locator('#result-path .cmp-notes')).toBeVisible();
+});
+
+test('il viaggio unisce sette tratte con un solo punteggio', async ({ page }) => {
+  await open(page, '/?viaggio=1');
+  await expect(page.locator('#trip-bar .sq')).toHaveCount(7);
+  let previous = null;
+  for (let leg = 0; leg < 7; leg++) {
+    const s = await state(page);
+    expect(s.mode).toBe('trip');
+    if (previous) expect(s.start).toBe(previous);
+    previous = s.end;
+    await page.evaluate(() => { for (const x of idealPath().slice(1, -1)) submitGuess(x); });
+    if (leg === 3) { await page.reload(); await page.waitForFunction(() => game && game.leg === 3 && game.over); }
+    if (leg < 6) await page.evaluate(() => nextGame());
+  }
+  await expect(page.locator('#result-trip')).toContainText('Viaggio completato: perfetto');
+  expect(await page.evaluate(() => loadRecord().tripsDone)).toBe(1);
+});
+
+// ---------- Copia dei progressi ----------
+test('i progressi si esportano e si reimportano', async ({ page }) => {
+  await open(page, CHALLENGE);
+  await page.evaluate(() => { for (const x of idealPath().slice(1, -1)) submitGuess(x); });
+  const before = await page.evaluate(() => loadRecord().wins);
+  await expect(page.locator('#result-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.click('#btn-settings');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-export')]);
+  const file = await download.path();
+  await page.evaluate(() => { store.keys().filter(k => k.startsWith('pi_')).forEach(k => store.remove(k)); });
+  await page.setInputFiles('#import-file', { name: 'altro.json', mimeType: 'application/json', buffer: Buffer.from('{"a":1}') });
+  await expect(page.locator('#import-note')).toContainText('non contiene progressi');
+  await page.setInputFiles('#import-file', file);
+  await expect(page.locator('#btn-import-ok')).toBeVisible();
+  await Promise.all([page.waitForEvent('load'), page.click('#btn-import-ok')]);
+  await page.waitForFunction(() => typeof game !== 'undefined' && game !== null);
+  expect(await page.evaluate(() => loadRecord().wins)).toBe(before);
 });
